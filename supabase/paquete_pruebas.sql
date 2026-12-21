@@ -9,6 +9,7 @@
 --   07_examen.sql
 --   08_panel_examen.sql
 --   09_directo.sql
+--   11_borrar_examen.sql
 -- Cómo usarlo: Supabase del proyecto de PRUEBAS → SQL Editor → New query → pega TODO este archivo → Run.
 -- Se puede repetir sin romper nada. Al final sale UNA fila de comprobación (mira la última consulta).
 --
@@ -1728,9 +1729,42 @@ select
   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where n.nspname = 'public' and p.proname in ('directo_unirse', 'directo_estado', 'directo_responder', 'directo_apodo')) as funciones_alumno_directo;
 
+-- ##################### 11_borrar_examen.sql #####################
+-- =====================================================================
+-- Kiron · 11_borrar_examen.sql   (panel nuevo, dic 2026)
+-- Borrar un EXAMEN (un juego) desde el panel, solo si NADIE lo ha empezado.
+--   · Si alguna de sus asignaciones tiene intentos (partidas): 'juego_en_uso' y no se toca nada (son notas).
+--   · Si no: se borran sus asignaciones (sin intentos) y el examen. Los bancos se quedan.
+-- Necesita 06_contenido.sql. Se puede ejecutar varias veces.
+-- Cómo: Supabase → SQL Editor → New query → pega TODO este archivo → Run. Al final sale una fila: funcion_ok = true · anon_no_puede = true
+-- =====================================================================
+
+create or replace function public.profe_borrar_juego(p_id text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not public.es_profesor() then raise exception 'no_autorizado'; end if;
+  if exists (select 1 from public.partidas pa join public.asignaciones a on a.id = pa.asignacion where a.juego = p_id) then
+    raise exception 'juego_en_uso';
+  end if;
+  delete from public.asignaciones where juego = p_id;
+  get diagnostics n = row_count;
+  delete from public.juegos where id = p_id;
+  return jsonb_build_object('ok', found, 'asignaciones', n);
+end $$;
+
+revoke all on function public.profe_borrar_juego(text) from public, anon;
+grant execute on function public.profe_borrar_juego(text) to authenticated;
+
+-- Comprobación: las dos deben salir true
+select
+  (select count(*) = 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public' and p.proname = 'profe_borrar_juego')                     as funcion_ok,
+  not has_function_privilege('anon', 'public.profe_borrar_juego(text)', 'execute')     as anon_no_puede;
+
 -- =====================================================================
 -- COMPROBACIÓN FINAL. Debe salir exactamente esta fila:
---   tablas = 16 · tablas_sin_rls = 0 · alumnos_de_prueba = 5 · funciones_alumno = 12 · funciones_profe = 18
+--   tablas = 16 · tablas_sin_rls = 0 · alumnos_de_prueba = 5 · funciones_alumno = 12 · funciones_profe = 19
 -- =====================================================================
 select
   (select count(*) from information_schema.tables where table_schema = 'public' and table_name in
@@ -1744,4 +1778,4 @@ select
   (select count(*) from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and p.proname in
      ('profe_alta_alumnos', 'profe_baja_alumno', 'profe_subir_banco', 'profe_borrar_banco', 'profe_crear_juego', 'profe_asignar', 'profe_publicar_notas',
       'profe_borrar_asignacion', 'profe_cerrar_caducadas', 'profe_resultados', 'profe_estadisticas_examen', 'profe_borrar_partida',
-      'profe_directo_crear', 'profe_directo_estado', 'profe_directo_avanzar', 'profe_directo_terminar', 'profe_directo_activas', 'profe_directo_borrar')) as funciones_profe;
+      'profe_directo_crear', 'profe_directo_estado', 'profe_directo_avanzar', 'profe_directo_terminar', 'profe_directo_activas', 'profe_directo_borrar', 'profe_borrar_juego')) as funciones_profe;

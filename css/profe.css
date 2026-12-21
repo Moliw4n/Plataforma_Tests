@@ -228,3 +228,89 @@ main.directo{padding-bottom:110px}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 .banda-notas .ico,.estado-ex .ico{vertical-align:-3px;margin-right:4px}
+
+/* ============ 6 · PANEL POR CLASE (dic 2026) ============
+   La clase elegida arriba manda: su color (--clase, lo pone panel.js) marca la barra de clases y el ítem activo del menú. */
+body.kronos{--clase:var(--color-accent)}
+.barra-clase{position:sticky;top:var(--topbar-h);z-index:9;display:flex;align-items:center;gap:12px;padding:10px 20px;background:#fff;border-bottom:3px solid var(--clase)}
+.barra-clase[hidden]{display:none}
+.clases{display:flex;gap:8px;flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;padding:2px}
+.clases::-webkit-scrollbar{display:none}
+.clase-pill{flex:none;min-height:40px;padding:0 18px;border-radius:99px;border:2px solid var(--c);background:#fff;color:var(--color-text);font-family:Raleway,sans-serif;font-weight:800;font-size:14px;cursor:pointer;transition:background var(--t),color var(--t)}
+.clase-pill:hover{background:color-mix(in srgb,var(--c) 10%,#fff)}
+.clase-pill.on{background:var(--c);color:#fff}
+.clase-pill:focus-visible{outline:none;box-shadow:var(--foco)}
+.btn-directo{flex:none;background:var(--color-danger-txt);border-color:var(--color-danger-txt);color:#fff}
+.btn-directo:hover{background:#a52b43;border-color:#a52b43;color:#fff}
+.btn-directo[hidden]{display:none}
+.lateral a.on{background:color-mix(in srgb,var(--clase) 22%,transparent);color:#fff;box-shadow:inset 3px 0 0 var(--clase)}
+.lateral a[hidden]{display:none}
+.usuario .correo{max-width:22ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* cabecera de cada sección */
+.cab-sec{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px 16px}
+.cab-tit{flex:1 1 420px;min-width:0}
+.tit-sec{font-family:Orbitron,sans-serif;font-weight:600;font-size:22px;letter-spacing:1px;margin:0;color:var(--color-text)}
+.tit-sec .de-clase{color:var(--clase);font-size:.8em}
+.ayuda-sec{margin:6px 0 0;color:var(--color-text-soft);max-width:78ch;line-height:1.45;font-size:14px}
+.ayuda-sec code{font-size:13px}
+.cab-acc{display:flex;flex-wrap:wrap;gap:8px}
+
+/* resumen: lo pendiente y las cifras (que llevan a su sección) */
+.pendientes{display:flex;flex-direction:column;gap:8px}
+.pendiente{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:12px 16px;background:#fff;border:1.5px solid var(--color-border);border-left:5px solid var(--color-warn);border-radius:var(--radius-lg);box-shadow:var(--sombra-tarjeta)}
+.pendiente.nada{border-left-color:var(--color-ok);color:var(--color-text-soft)}
+.pendiente .p-txt{flex:1 1 260px;font-weight:600}
+.pendiente .punto{display:none}
+.resumen-inicio{grid-template-columns:repeat(auto-fit,minmax(170px,1fr))}
+.regla.cifra{cursor:pointer;text-align:left;font:inherit;color:inherit}
+.regla.cifra:hover{box-shadow:var(--sombra-hover)}
+.regla.cifra:focus-visible{outline:none;box-shadow:var(--foco)}
+.lista-tarjetas{display:flex;flex-direction:column;gap:14px}
+
+/* exámenes: tres columnas */
+.columnas-ex{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;align-items:start}
+.col-ex{background:#e9edf3;border-radius:var(--radius-xl);padding:12px;display:flex;flex-direction:column;gap:12px}
+.col-cab h2{margin:0;font-family:Raleway,sans-serif;font-size:15px;font-weight:800;color:var(--color-text);display:flex;align-items:center;gap:8px}
+.col-cab .cuenta{background:#fff;border-radius:99px;padding:1px 9px;font-size:12px;color:var(--color-text-soft)}
+.col-cab p{margin:2px 0 0;font-size:12.5px;color:var(--color-text-soft)}
+.col-ex .vacio{padding:14px;font-size:13px}
+.ex-card{background:#fff;border:1.5px solid var(--color-border);border-radius:var(--radius-lg);box-shadow:var(--sombra-tarjeta);padding:14px;display:flex;flex-direction:column;gap:10px}
+.ex-card[data-fase="marcha"]{border-top:4px solid var(--color-ok)}
+.ex-card[data-fase="hecho"]{border-top:4px solid var(--color-violeta)}
+.ex-card[data-fase="prep"]{border-top:4px solid var(--color-border-mid)}
+.ex-tit{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;justify-content:space-between}
+.ex-tit b{font-size:16px}
+.ex-meta{font-size:13px;color:var(--color-text-mid);display:flex;flex-direction:column;gap:2px}
+.ex-meta .id-ex{color:var(--color-text-mute);font-size:12px}
+.ex-acc,.fi-acc{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.ex-acc .btn,.ex-borrar .btn,.fi-acc .btn{padding:6px 11px;font-size:12.5px}
+.ex-borrar{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;border-top:1px dashed var(--color-border-mid);padding-top:8px}
+.ex-borrar .dato-p{font-size:12px}
+.motivo{display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:var(--color-text-mid)}
+.motivo .ico,.fila-item .ico,.ex-card .ico,.cab-acc .ico{fill:none;stroke:currentColor;stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.motivo .ico{flex:none;margin-top:1px;color:var(--color-text-mute)}
+.campo .checks label{text-transform:none;letter-spacing:0;font-size:14px;font-weight:600;color:var(--color-text)}
+.chip-estado{display:inline-block;font-size:11.5px;font-weight:800;padding:3px 10px;border-radius:99px;background:#eef0f4;color:var(--color-text-mid);white-space:nowrap}
+.chip-estado.verde{background:#e6f9f0;color:#166534}.chip-estado.ambar{background:#fff8e6;color:#7a5500}.chip-estado.azul{background:var(--color-primary-xl);color:var(--color-primary)}
+.enlace-ex{word-break:break-all;color:var(--color-primary)}
+.campo-ancho{grid-column:1/-1}
+.checks details{margin-top:6px}.checks summary{cursor:pointer;color:var(--color-text-soft);font-weight:700;font-size:13px}
+
+/* listas de filas (bancos, salas) */
+.lista-filas{display:flex;flex-direction:column;gap:10px}
+.fila-item{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:14px 16px;background:#fff;border:1.5px solid var(--color-border);border-radius:var(--radius-lg);box-shadow:var(--sombra-tarjeta)}
+.fi-txt{flex:1 1 300px;min-width:0}
+.fi-txt b{font-size:15px}
+.fila-item .motivo{max-width:340px}
+
+@media (max-width:700px){
+  .barra-clase{top:var(--topbar-h);padding:8px 12px;gap:8px}
+  .btn-directo span{display:none}
+  .btn-directo{padding:8px 12px}
+  .clase-pill{min-height:38px;padding:0 14px;font-size:13px}
+  .lateral a.on{box-shadow:inset 0 3px 0 var(--clase)}
+  .lateral a{font-size:10.5px;padding:0 2px}
+  .tit-sec{font-size:19px}
+  .usuario .correo{display:none}
+}

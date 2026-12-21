@@ -43,9 +43,15 @@ La integración con Kronos está en `~/Development/Kronos-aula/docs/plataforma-t
     tabla `directo_expulsados`; la × junto a cada jugador en la espera). Todo eso está en `09_directo.sql` (se vuelve a ejecutar encima: `add column if not exists`); `verificar_fase2.sql` ahora comprueba 4 tablas, 7 funciones de profesor y 4 de alumno.
   - `js/config.js` — entornos: producción por defecto; `?entorno=pruebas` solo desde localhost o una dirección de red local
     (192.168.x.x, 10.x, 172.16-31.x, .local: los móviles del ensayo), con franja «PRUEBAS» visible, y se niega a usar la URL de producción como si fuera la de pruebas.
-  - `js/panel.js` (módulo ES) y `js/panel-examenes.js`: la parte de EXÁMENES del panel (subir bancos desde un archivo del
-    ordenador, crear un examen, asignarlo a un grupo, ver resultados y salidas de pestaña, publicar notas, estadísticas). Si en la
-    base aún no se han ejecutado los SQL 06-08, el panel funciona exactamente como antes. `css/estilo.css`, `css/panel.css`.
+  - **Panel por clase** (rama `panel-nuevo`, 21 dic 2026): arriba se elige la CLASE (pastillas, cada una con su color; se recuerda en `pt_filtros`)
+    y todo lo de debajo es solo de esa clase. El menú lateral (abajo en el móvil) son las secciones: Resumen («Pendiente de ti» + cifras) ·
+    Exámenes · Repaso · Directos · Bancos · Alumnos; `panel.html#examenes` abre esa sección. Botón «Directo con <clase>» → `directo.html?g=<grupo>`.
+    `js/panel.js` (marco, Resumen, Repaso y sus resultados, Alumnos y nombres), `js/panel-examenes.js` (EXÁMENES en tres columnas
+    Preparando → En marcha → Terminados, con ventanas para crear/editar/duplicar y poner a la clase; Cerrar ya = `profe_asignar` con hasta = ahora;
+    Quitar = `profe_borrar_asignacion`; Borrar = `profe_borrar_juego`; y BANCOS de la clase: lo que no se puede borrar lleva un candado con el motivo),
+    `js/panel-directo.js` (salas de la clase y sus resultados). De qué clase es cada cosa: un examen, la de sus asignaciones; si no tiene, el prefijo de su id
+    (`tda2-…`) o la materia de sus bancos; un banco, su `materia` (al subirlo sin materia se le pone la de la clase) o su prefijo. Lo que no es de ninguna sale
+    en todas, marcado «Sin clase». Si en la base aún no se han ejecutado los SQL 06-08 (o el 09), esas secciones no salen. `css/profe.css` (sección 6), `css/panel.css`.
 - Contenido: `tests/index.json` (lista: `id`, `grupo`, **`carpeta`**, `titulo`, `tipo`) y `tests/<carpeta>/<id>.json`, una carpeta por clase
   (`tda1/`, `tda2/`, `digi4/`; nada suelto en `tests/` salvo el índice, lo comprueba `npm run test:formato`). El enlace sigue siendo `?t=<id>`:
   `rutaTest(id)` (`js/nucleo/util.js`) busca la carpeta en el índice y, si el id no está, prueba `tests/<id>.json`. Kronos solo lee `tests/index.json`. Chuletas en `chuletas/*.html`.
@@ -83,6 +89,8 @@ La integración con Kronos está en `~/Development/Kronos-aula/docs/plataforma-t
   una sala se cierra sola 1 s después de su límite y las olvidadas (12 h) al abrir otra). `10_alumnos_carga.sql` (SOLO pruebas: PRUEBA-06…25, códigos `LOAD06…LOAD25`,
   para simular 25 alumnos; se niega en una base con alumnos reales). `verificar_fase1.sql` y `verificar_fase2.sql`: comprobaciones de solo lectura (todas `true`) para tras instalar en producción.
   **Producción tiene 06-09 instalados** (09 el 23 nov 2026); `paquete_pruebas.sql` ya incluye el 09 (no el 10).
+  `11_borrar_examen.sql` (`profe_borrar_juego`: borra un examen y sus asignaciones SOLO si nadie lo ha empezado; si no, `juego_en_uso`). Va en el paquete;
+  **instalado en producción el 21 dic 2026** (sin él, el panel dice que falta al pulsar «Borrar examen»). Pruebas: `pruebas/sql-borrar-examen.test.js`.
   El usuario los ejecuta a mano en el SQL Editor de Supabase: **dale siempre el SQL listo y dile qué debe salir** (cada archivo termina con su comprobación).
 - Pruebas (`pruebas/`): `npm test` (Playwright a 1280 y 390 px, Supabase simulado: nunca toca el real;
   la simulación es automática; el examen se prueba con `pruebas/servidor-examen-falso.js`), `npm run test:sql` (Postgres local embebido,

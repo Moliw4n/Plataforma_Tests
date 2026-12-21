@@ -1,7 +1,9 @@
-/* Panel del profesor · Plataforma de tests
+/* Panel del profesor · Kiron
+   Organizado POR CLASE: arriba se elige la clase (TDA I, TDA II, 4.º ESO…) y todo lo de debajo es solo de esa clase.
+   El menú lateral (abajo en el móvil) son las secciones: Resumen · Exámenes · Repaso · Directos · Bancos · Alumnos.
    - Entra con tu usuario de Supabase (correo + contraseña).
-   - Los NOMBRES reales salen de tu CSV privado y solo se guardan en este navegador
-     (localStorage). Nunca se envían a Supabase ni a ningún sitio. */
+   - Los NOMBRES reales salen de tu CSV privado y solo se guardan en este navegador (localStorage). Nunca se envían a ningún sitio.
+   Exámenes y bancos: js/panel-examenes.js · resultados del directo: js/panel-directo.js. */
 import { aFormato2 } from './nucleo/formato.js';
 import { leerIndiceTests, rutaTest } from './nucleo/util.js';
 import { crearExamenes } from './panel-examenes.js';
@@ -15,6 +17,10 @@ import { icono } from './nucleo/iconos.js';
   const LET = 'ABCD';
   const NOMBRE_TIPO = { imprime: '¿Qué imprime?', error: 'Encuentra el error', hueco: 'Completa el hueco' };
   const TESTS_CONOCIDOS = ['tda2-u1-python-practica', 'tda1-u1u2-repaso'];
+  const SECCIONES = ['resumen', 'examenes', 'repaso', 'directos', 'bancos', 'alumnos'];
+  const NOMBRE_SEC = { resumen: 'Resumen', examenes: 'Exámenes', repaso: 'Tests de repaso', directos: 'Directos', bancos: 'Bancos de preguntas', alumnos: 'Alumnos' };
+  // Un color por clase (por su orden): así se distingue de un vistazo en qué clase estás
+  const COLORES = ['#1f9bb8', '#d97706', '#8a5cd0', '#2c6fd6', '#c2417a', '#1a8754'];
   const chipTipo = (T, t) => { const d = T && T.categorias && T.categorias[t];
     return d ? '<span class="tipo" style="background:var(--' + d.color + ')">' + esc(d.nombre) + '</span>'
              : '<span class="tipo t-' + t + '">' + (NOMBRE_TIPO[t] || t) + '</span>'; };
@@ -38,12 +44,17 @@ import { icono } from './nucleo/iconos.js';
   let ses = null;                 // {token, refresh, email, exp}
   let grupos = [], alumnos = [], intentos = [];
   let carga = 0;                  // número de la carga en curso (se invalida al cerrar la sesión)
-  let DI = null;                  // el módulo de resultados del directo (null si en esta base aún no está instalado el SQL 09)
-  let EX = null;                  // el módulo de exámenes (null si en esta base aún no están instalados los SQL 06-08)
+  let DI = null;                  // el módulo del directo (null si en esta base aún no está instalado el SQL 09)
+  let EX = null;                  // el módulo de exámenes y bancos (null si en esta base aún no están instalados los SQL 06-08)
   const tests = {};               // id -> test JSON
+  let indice = [];                // tests/index.json: [{id, grupo, carpeta, titulo, tipo}]
   let nombres = guarda.get('pt_nombres', {});   // 'TDA2-07' -> 'Nombre'
-  const f = guarda.get('pt_filtros', { grupo: '', test: '', vista: 'inicio', soloPrimero: false });
-  f.vista = 'inicio';   // al abrir el panel, siempre la pantalla de inicio
+  // f.grupo = la clase elegida · f.sec = la sección · f.vista = una vista de detalle dentro de la sección ('test' | 'examen' | 'directo') o null
+  const f = { grupo: '', sec: 'resumen', vista: null, test: '', soloPrimero: false, ...guarda.get('pt_filtros', {}) };
+  f.vista = null;
+  if (!SECCIONES.includes(f.sec)) f.sec = 'resumen';
+  const hashSec = location.hash.slice(1);
+  if (SECCIONES.includes(hashSec)) f.sec = hashSec;     // panel.html#examenes (desde directo.html o un acceso directo)
   let orden = { col: 'num', asc: true };
 
   /* ---------- red ---------- */
@@ -83,7 +94,7 @@ import { icono } from './nucleo/iconos.js';
 
   /* ---------- login ---------- */
   function pantallaLogin(msg) {
-    $('#usuario').hidden = true;
+    $('#usuario').hidden = true; $('#barraClase').hidden = true;
     app.innerHTML =
       '<form class="login" id="fLogin">' +
         '<h1>Panel del <span>profesor</span></h1>' +
@@ -118,9 +129,9 @@ import { icono } from './nucleo/iconos.js';
   async function arrancar() {
     const mia = ++carga;       // si se pulsa «Salir» (o se vuelve a entrar) mientras carga, esta carga queda anulada y no pinta nada encima
     $('#usuario').hidden = false;
-    $('#usuario').innerHTML = esc(ses.email) + ' <button class="btn" id="bSalir">Salir</button>';
+    $('#usuario').innerHTML = '<span class="correo">' + esc(ses.email) + '</span> <button class="btn" id="bSalir">Salir</button>';
     $('#bSalir').onclick = () => cerrarSesion('Has salido.');
-    app.innerHTML = '<div class="cargando">Cargando resultados…</div>';
+    app.innerHTML = '<div class="cargando">Cargando…</div>';
     try {
       [grupos, alumnos, intentos] = await Promise.all([
         api('grupos?select=id,nombre&order=id'),
@@ -139,33 +150,25 @@ import { icono } from './nucleo/iconos.js';
       return;
     }
     // La lista de tests sale de tests/index.json (la misma que lee Kronos)
-    let indice = [];
-    indice = (await leerIndiceTests()).map(t => t.id);
-    const ids = [...new Set([...indice, ...TESTS_CONOCIDOS, ...intentos.map(i => i.test_id)])];
+    indice = await leerIndiceTests();
+    const ids = [...new Set([...indice.map(t => t.id), ...TESTS_CONOCIDOS, ...intentos.map(i => i.test_id)])];
     await Promise.all(ids.map(async id => {
       try { const r = await fetch(await rutaTest(id), { cache: 'no-cache' }); if (r.ok) tests[id] = aFormato2(await r.json()); } catch (e) {}
     }));
     if (mia !== carga) return;
-    // Un grupo cuyos alumnos están todos de baja (la clase se desvinculó de Kronos) no se enseña: así no sale «0 alumnos».
-    // Si ninguno tiene alumnos activos, se enseñan todos como siempre.
+    // Una clase cuyos alumnos están todos de baja (se desvinculó de Kronos) no se enseña: así no sale «0 alumnos».
+    // Si ninguna tiene alumnos activos, se enseñan todas como siempre.
     const activos = grupos.filter(g => alumnos.some(a => a.grupo === g.id && a.activo));
     if (activos.length) grupos = activos;
     if (!grupos.some(g => g.id === f.grupo)) f.grupo = grupos[0].id;
-    if (!ids.includes(f.test)) f.test = testDelGrupo(ids);
-    try { EX = crearExamenes(P); if (!await EX.cargar()) EX = null; }   // sin las tablas de exámenes, el panel funciona exactamente como antes
+    try { EX = crearExamenes(P); if (!await EX.cargar()) EX = null; }   // sin las tablas de exámenes, el panel funciona sin esas secciones
     catch (e) { return; }                                                // 401: ya se ha pedido entrar otra vez
     if (mia !== carga) return;
     try { DI = crearDirectos(P); if (!await DI.cargar()) DI = null; }
     catch (e) { return; }
     if (mia !== carga) return;
-    if (EX && location.hash === '#examenes') f.vista = 'gestion';          // desde la barra lateral de directo.html
-    if (EX === null && (f.vista === 'gestion' || f.vista === 'examen')) f.vista = 'inicio';
-    if (DI === null && f.vista === 'directo') f.vista = 'inicio';
     pintar();
   }
-
-  // Cada test es de un grupo: 'tda1-…' → TDA1. Al cambiar de grupo se elige su test.
-  const testDelGrupo = ids => ids.find(id => id.toUpperCase().startsWith(f.grupo.toUpperCase() + '-')) || ids[0];
 
   /* ---------- utilidades ---------- */
   const nombreDe = id => nombres[id] || '';
@@ -177,7 +180,36 @@ import { icono } from './nucleo/iconos.js';
   const fmtFecha = t => t ? new Date(t).toLocaleString('es-ES', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
   const media = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
   const mediana = a => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y); const m = b.length >> 1; return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2; };
+  const haceCuanto = t => {
+    if (!t) return 'nadie todavía';
+    const min = Math.round((Date.now() - new Date(t)) / 60000);
+    if (min < 60) return 'hace ' + Math.max(1, min) + ' min';
+    const h = Math.round(min / 60); if (h < 24) return 'hace ' + h + ' h';
+    const d = Math.round(h / 24); return d === 1 ? 'ayer' : 'hace ' + d + ' días';
+  };
+  const grupoActual = () => grupos.find(g => g.id === f.grupo) || grupos[0];
+  const colorDe = id => COLORES[Math.max(0, grupos.findIndex(g => g.id === id)) % COLORES.length];
+  const alumnosDe = g => alumnos.filter(a => a.grupo === g && a.activo);
+  // Copiar al portapapeles con aviso en el propio botón (si el navegador no deja, se enseña para copiarlo a mano)
+  async function copiar(boton, texto) {
+    const antes = boton.innerHTML;
+    try { await navigator.clipboard.writeText(texto); boton.textContent = '✓ Copiado'; }
+    catch (e) { prompt('Copia este enlace:', texto); }
+    setTimeout(() => { boton.innerHTML = antes; }, 2000);
+  }
 
+  /* ---------- tests de repaso: los de cada clase ---------- */
+  // Un test es de una clase según tests/index.json («grupo»: TDA2, 4ESO…) y, si no está en el índice, por el principio de su id (tda2-…)
+  function testsDeGrupo(g) {
+    const G = g.toUpperCase();
+    const ids = [...new Set([...Object.keys(tests), ...intentos.map(i => i.test_id)])];
+    return ids.filter(id => {
+      const e = indice.find(t => t.id === id);
+      const de = (e && e.grupo ? e.grupo : id.split('-')[0]).toUpperCase();
+      return G === de || G.startsWith(de + '_');           // «4ESO» es la clase 4ESO_DIGI_I
+    });
+  }
+  const enlaceAlumno = id => new URL('test.html' + (id === TESTS_CONOCIDOS[0] ? '' : '?t=' + encodeURIComponent(id)), location.href).href;
   function datosFiltrados() {
     const als = alumnos.filter(a => a.grupo === f.grupo);
     const idsGrupo = new Set(als.map(a => a.id));
@@ -199,46 +231,142 @@ import { icono } from './nucleo/iconos.js';
     });
   }
 
-  /* ---------- barra lateral: Inicio y Exámenes son vistas de este mismo panel ---------- */
-  function marcarNav() {
-    const ex = f.vista === 'gestion' || f.vista === 'examen';
-    document.querySelectorAll('.lateral [data-nav]').forEach(a => a.classList.toggle('on', (a.dataset.nav === 'examenes') === ex));
+  /* ---------- esqueleto: clases arriba, secciones al lado ---------- */
+  function pintarMarco() {
+    const g = grupoActual();
+    document.body.style.setProperty('--clase', colorDe(g.id));
+    $('#barraClase').hidden = false;
+    $('#clases').innerHTML = grupos.map(x => '<button class="clase-pill' + (x.id === g.id ? ' on' : '') + '" data-clase="' + esc(x.id) + '" aria-pressed="' + (x.id === g.id) + '" style="--c:' + colorDe(x.id) + '">' + esc(x.nombre) + '</button>').join('');
+    $('#clases').querySelectorAll('[data-clase]').forEach(b => b.onclick = () => irA(f.sec, b.dataset.clase));
+    const bd = $('#bDirecto');
+    bd.href = 'directo.html?g=' + encodeURIComponent(g.id);
+    bd.innerHTML = icono('directo') + ' <span>Directo con ' + esc(g.nombre) + '</span>';
+    bd.hidden = !DI;
+    document.querySelectorAll('.lateral [data-sec]').forEach(a => {
+      a.classList.toggle('on', a.dataset.sec === f.sec);
+      a.hidden = (!EX && (a.dataset.sec === 'examenes' || a.dataset.sec === 'bancos')) || (!DI && a.dataset.sec === 'directos');
+    });
   }
-  document.querySelectorAll('.lateral [data-nav]').forEach(a => a.addEventListener('click', e => {
+  function irA(sec, grupo) {
+    if (grupo) { if (grupo !== f.grupo) f.vista = null; f.grupo = grupo; }
+    if (sec !== f.sec) f.vista = null;
+    f.sec = sec;
+    pintar(); window.scrollTo({ top: 0 });
+  }
+  document.querySelectorAll('.lateral [data-sec], .lateral .lat-logo').forEach(a => a.addEventListener('click', e => {
     if (!ses || !grupos.length) return;                               // sin datos cargados, que el enlace haga su trabajo
     e.preventDefault();
-    if (a.dataset.nav === 'examenes') { if (!EX) return; f.vista = 'gestion'; } else f.vista = 'inicio';
-    pintar(); window.scrollTo({ top: 0 });
+    f.vista = null; irA(a.dataset.sec || 'resumen');
   }));
+  // Cabecera de cada sección: título con la clase, una línea que explica qué hay aquí y los botones de la sección
+  function cabecera(titulo, ayuda, botones = '') {
+    return '<div class="cab-sec"><div class="cab-tit"><h1 class="tit-sec">' + esc(titulo) + ' <span class="de-clase">· ' + esc(grupoActual().nombre) + '</span></h1>' +
+      (ayuda ? '<p class="ayuda-sec">' + ayuda + '</p>' : '') + '</div><div class="cab-acc">' + botones + '</div></div>';
+  }
+  const volver = (sec = f.sec) => '<div class="migas"><button class="btn" id="bVolver">' + icono('volver') + ' ' + esc(NOMBRE_SEC[sec]) + '</button></div>';
+  function enlazarVolver() { const b = $('#bVolver'); if (b) b.onclick = () => { f.vista = null; pintar(); window.scrollTo({ top: 0 }); }; }
 
   /* ---------- pintar ---------- */
   function pintar() {
     if (!ses) return;          // sin sesión no se pinta nada (el acceso ya está en pantalla)
-    guarda.set('pt_filtros', f);
-    marcarNav();
-    if (f.vista === 'inicio') return pintarInicio();
-    if (EX && f.vista === 'gestion') return EX.pintarGestion();
+    guarda.set('pt_filtros', { grupo: f.grupo, sec: f.sec, test: f.test, soloPrimero: f.soloPrimero });
+    pintarMarco();
+    const g = grupoActual().id;
+    if (f.vista === 'test') return pintarTest();
     if (EX && f.vista === 'examen') return EX.pintarResultados();
     if (DI && f.vista === 'directo') return DI.pintarResultados();
+    f.vista = null;
+    if (f.sec === 'examenes' && EX) return EX.pintarSeccion(g);
+    if (f.sec === 'bancos' && EX) return EX.pintarBancos(g);
+    if (f.sec === 'directos' && DI) return DI.pintarSeccion(g);
+    if (f.sec === 'repaso') return pintarRepaso(g);
+    if (f.sec === 'alumnos') return pintarAlumnos(g);
+    f.sec = 'resumen'; pintarMarco();
+    return pintarResumen(g);
+  }
+
+  /* ---------- RESUMEN de la clase: lo pendiente y unas cifras ---------- */
+  function pintarResumen(g) {
+    const als = alumnosDe(g), ids = new Set(als.map(a => a.id));
+    const desde = Date.now() - 7 * 86400000;
+    const sem = intentos.filter(i => ids.has(i.alumno) && i.terminado && new Date(i.terminado) >= desde);
+    const notas = sem.map(i => Number(i.nota)).filter(n => !isNaN(n));
+    const pend = [...(EX ? EX.pendientes(g) : []), ...(DI ? DI.pendientes(g) : [])];
+    const cifra = (valor, texto, sec) => '<button class="regla cifra" data-ir="' + sec + '"><span class="g">' + valor + '</span><p>' + texto + '</p></button>';
+    let h = '<div class="inicio-cab cab-sec"><div class="cab-tit"><h1 class="tit-sec">' + esc(grupoActual().nombre) + '</h1>' +
+      '<p class="ayuda-sec">Todo lo de esta clase, en un sitio. Para cambiar de clase, pulsa arriba.</p></div>' +
+      '<div class="cab-acc"><button class="btn" id="bRecargar">' + icono('actualizar') + ' Actualizar</button></div></div>';
+    h += '<h2 class="subtit">Pendiente de ti</h2><div class="pendientes">' + (pend.length
+      ? pend.map((p, k) => '<div class="pendiente"><span class="punto" aria-hidden="true"></span><span class="p-txt">' + esc(p.texto) + '</span><button class="btn pri" data-pend="' + k + '">' + esc(p.boton) + '</button></div>').join('')
+      : '<div class="pendiente nada"><span class="p-txt">Nada pendiente en esta clase.</span></div>') + '</div>';
+    h += '<div class="resumen resumen-inicio" aria-label="Cifras de la clase">' +
+      cifra(als.length, 'alumnos', 'alumnos') +
+      cifra(testsDeGrupo(g).length, 'tests de repaso', 'repaso') +
+      (EX ? cifra(EX.cuantos(g), 'exámenes', 'examenes') : '') +
+      (DI ? cifra(DI.cuantos(g), 'directos jugados', 'directos') : '') +
+      cifra(sem.length, 'intentos de repaso esta semana', 'repaso') +
+      cifra(notas.length ? fmtNotaTxt(media(notas)) : '—', 'nota media de repaso esta semana', 'repaso') +
+    '</div>';
+    app.innerHTML = h;
+    $('#bRecargar').onclick = arrancar;
+    app.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => irA(b.dataset.ir));
+    app.querySelectorAll('[data-pend]').forEach(b => b.onclick = () => pend[+b.dataset.pend].accion());
+  }
+
+  /* ---------- TESTS DE REPASO de la clase ---------- */
+  function pintarRepaso(g) {
+    const als = alumnosDe(g), ids = new Set(als.map(a => a.id));
+    const ts = testsDeGrupo(g);
+    let h = cabecera('Tests de repaso', 'Tests libres de práctica: cada alumno los hace cuantas veces quiera y aquí ves cómo van. ' +
+      'Los tests viven en el repositorio (carpeta <code>tests/</code>): se añaden y se quitan desde allí, no desde el panel.',
+      '<button class="btn" id="bRecargar">' + icono('actualizar') + ' Actualizar</button>');
+    h += ts.length ? '<div class="lista-tarjetas">' + ts.map(id => {
+      const T = tests[id];
+      const ints = intentos.filter(i => i.test_id === id && ids.has(i.alumno));
+      const quien = new Set(ints.map(i => i.alumno));
+      const mejores = [...quien].map(a => Math.max(...ints.filter(i => i.alumno === a).map(i => Number(i.nota))));
+      const ultimo = ints.reduce((m, i) => (!m || new Date(i.terminado) > new Date(m)) ? i.terminado : m, null);
+      const pct = als.length ? quien.size / als.length * 100 : 0;
+      return '<div class="test-card" data-test="' + esc(id) + '">' +
+        '<div class="tc-tit"><b>' + esc(T ? T.titulo : id) + '</b><span class="dato-p">' + (T ? T.preguntas.length + ' preguntas · ' : '') + 'último intento: ' + haceCuanto(ultimo) + '</span></div>' +
+        '<div class="tc-datos">' +
+          '<div><span class="g">' + quien.size + '<small>/' + als.length + '</small></span><span class="dato-p">lo han hecho</span><div class="medidor"><i style="width:' + pct + '%"></i></div></div>' +
+          '<div><span class="g">' + (mejores.length ? fmtNotaTxt(media(mejores)) : '—') + '</span><span class="dato-p">nota media</span></div>' +
+          '<div><span class="g">' + ints.length + '</span><span class="dato-p">intentos</span></div>' +
+        '</div>' +
+        '<div class="tc-acc">' +
+          '<button class="btn pri" data-res="' + esc(id) + '">Ver resultados</button>' +
+          (T ? '<a class="btn" href="test.html?t=' + encodeURIComponent(id) + '&modo=profe" target="_blank" rel="noopener">' + icono('probar') + ' Probar</a>' : '') +
+          '<button class="btn" data-copiar="' + esc(enlaceAlumno(id)) + '">' + icono('enlace') + ' Enlace</button>' +
+        '</div></div>';
+    }).join('') + '</div>' : '<div class="vacio">Esta clase todavía no tiene tests de repaso.</div>';
+    app.innerHTML = h;
+    $('#bRecargar').onclick = arrancar;
+    app.querySelectorAll('[data-res]').forEach(b => b.onclick = () => { f.test = b.dataset.res; f.vista = 'test'; pintar(); window.scrollTo({ top: 0 }); });
+    app.querySelectorAll('[data-copiar]').forEach(b => b.onclick = () => copiar(b, b.dataset.copiar));
+  }
+
+  /* ---------- resultados de UN test de repaso ---------- */
+  function pintarTest() {
+    const g = grupoActual().id, ts = testsDeGrupo(g);
+    if (!ts.includes(f.test)) { if (!ts.length) { f.vista = null; return pintar(); } f.test = ts[0]; }
     const T = tests[f.test];
     const fs = filas();
     const hechos = fs.filter(x => x.n);
     const todos = fs.flatMap(x => x.intentos);
     const pregs = estadisticasPreguntas();
     const peor = pregs[0];
+    if (!['alumnos', 'preguntas'].includes(f.pestana)) f.pestana = 'alumnos';
 
-    let h = '<div class="migas"><button class="btn" id="bInicio">'+icono("volver")+' Inicio</button>' +
-      (T ? '<a class="btn" href="test.html?t=' + encodeURIComponent(T.id) + '&modo=profe" target="_blank" rel="noopener">'+icono("probar")+' Probar este test</a>' : '') + '</div>' +
+    let h = volver('repaso') +
       '<div class="filtros">' +
-      '<div class="campo"><label for="sGrupo">GRUPO</label><select id="sGrupo">' + grupos.map(g => '<option value="' + esc(g.id) + '"' + (g.id === f.grupo ? ' selected' : '') + '>' + esc(g.nombre) + '</option>').join('') + '</select></div>' +
-      '<div class="campo"><label for="sTest">TEST</label><select id="sTest">' + Object.keys(tests).concat([...new Set(intentos.map(i => i.test_id))].filter(id => !tests[id])).map(id => '<option value="' + esc(id) + '"' + (id === f.test ? ' selected' : '') + '>' + esc(tests[id] ? tests[id].titulo : id) + '</option>').join('') + '</select></div>' +
+      '<div class="campo"><label for="sTest">TEST</label><select id="sTest">' + ts.map(id => '<option value="' + esc(id) + '"' + (id === f.test ? ' selected' : '') + '>' + esc(tests[id] ? tests[id].titulo : id) + '</option>').join('') + '</select></div>' +
       '<span class="espacio"></span>' +
-      '<button class="btn" id="bRecargar">'+icono("actualizar")+' Actualizar</button>' +
-      '<button class="btn pri" id="bExcel">'+icono("bajar")+' Descargar para Excel</button>' +
+      (T ? '<a class="btn" href="test.html?t=' + encodeURIComponent(T.id) + '&modo=profe" target="_blank" rel="noopener">' + icono('probar') + ' Probar</a>' : '') +
+      '<button class="btn" id="bRecargar">' + icono('actualizar') + ' Actualizar</button>' +
+      '<button class="btn pri" id="bExcel">' + icono('bajar') + ' Descargar para Excel</button>' +
     '</div>';
-
-    h += barraNombres(f.grupo);
-
+    h += barraNombres(g);
     h += '<div class="resumen">' +
       '<div class="regla"><span class="g">' + hechos.length + '<small style="font-size:16px;color:var(--mut)">/' + fs.length + '</small></span><p>alumnos lo han hecho</p></div>' +
       '<div class="regla"><span class="g">' + (hechos.length ? fmtNotaTxt(media(hechos.map(x => x.mejor))) : '—') + '</span><p>nota media (mejor intento)</p></div>' +
@@ -247,105 +375,16 @@ import { icono } from './nucleo/iconos.js';
       '<div class="regla"><span class="g">' + fmtSeg(mediana(todos.map(i => i.segundos).filter(s => s != null))) + '</span><p>tiempo típico por intento</p></div>' +
       '<div class="regla"><span class="g" style="color:var(--rojo)">' + (peor && peor.n ? Math.round(peor.pct) + '%' : '—') + '</span><p>fallo en la pregunta más difícil' + (peor && peor.n ? ' (' + esc(peor.id) + ')' : '') + '</p></div>' +
     '</div>';
-
-    h += '<div class="tabs"><button data-v="alumnos" class="' + (f.vista === 'alumnos' ? 'on' : '') + '">ALUMNOS</button><button data-v="preguntas" class="' + (f.vista === 'preguntas' ? 'on' : '') + '">PREGUNTAS MÁS FALLADAS</button></div>';
+    h += '<div class="tabs"><button data-v="alumnos" class="' + (f.pestana === 'alumnos' ? 'on' : '') + '">ALUMNOS</button><button data-v="preguntas" class="' + (f.pestana === 'preguntas' ? 'on' : '') + '">PREGUNTAS MÁS FALLADAS</button></div>';
     h += '<div id="vista"></div>';
     app.innerHTML = h;
-
-    $('#sGrupo').onchange = e => {
-      f.grupo = e.target.value;
-      if (!f.test.toUpperCase().startsWith(f.grupo.toUpperCase() + '-')) f.test = testDelGrupo(Object.keys(tests));
-      pintar();
-    };
+    enlazarVolver();
     $('#sTest').onchange = e => { f.test = e.target.value; pintar(); };
     $('#bRecargar').onclick = arrancar;
-    $('#bInicio').onclick = () => { f.vista = 'inicio'; pintar(); };
     $('#bExcel').onclick = exportar;
     conectarNombres();
-    app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { f.vista = b.dataset.v; pintar(); });
-    if (f.vista === 'preguntas') vistaPreguntas(pregs, T); else vistaAlumnos(fs);
-  }
-
-  /* ---------- pantalla de inicio: grupos y tests ---------- */
-  const haceCuanto = t => {
-    if (!t) return 'nadie todavía';
-    const min = Math.round((Date.now() - new Date(t)) / 60000);
-    if (min < 60) return 'hace ' + Math.max(1, min) + ' min';
-    const h = Math.round(min / 60); if (h < 24) return 'hace ' + h + ' h';
-    const d = Math.round(h / 24); return d === 1 ? 'ayer' : 'hace ' + d + ' días';
-  };
-  const enlaceAlumno = id => new URL('test.html' + (id === TESTS_CONOCIDOS[0] ? '' : '?t=' + encodeURIComponent(id)), location.href).href;
-  function testsDeGrupo(g) {
-    const ids = [...new Set([...Object.keys(tests), ...intentos.map(i => i.test_id)])];
-    return ids.filter(id => id.toUpperCase().startsWith(g.toUpperCase() + '-'));
-  }
-  // Resumen de la semana (con lo que ya está cargado: no pide nada nuevo al servidor)
-  function resumenInicio() {
-    const desde = Date.now() - 7 * 86400000;
-    const activos = alumnos.filter(a => a.activo);
-    const ids = new Set(activos.map(a => a.id));
-    const sem = intentos.filter(i => ids.has(i.alumno) && i.terminado && new Date(i.terminado) >= desde);
-    const quien = new Set(sem.map(i => i.alumno));
-    const notas = sem.map(i => Number(i.nota)).filter(n => !isNaN(n));
-    return '<div class="resumen resumen-inicio" aria-label="Resumen de los últimos 7 días">' +
-      '<div class="regla"><span class="g">' + quien.size + '<small style="font-size:16px;color:var(--mut)">/' + activos.length + '</small></span><p>alumnos activos esta semana</p></div>' +
-      '<div class="regla"><span class="g">' + sem.length + '</span><p>intentos esta semana</p></div>' +
-      '<div class="regla"><span class="g">' + (notas.length ? fmtNotaTxt(media(notas)) : '—') + '</span><p>nota media de la semana</p></div>' +
-    '</div>';
-  }
-  // Las tres cosas que se hacen con Kiron: practicar, examinar y jugar en directo
-  function accesosInicio() {
-    return '<nav class="accesos" aria-label="Qué quieres hacer">' +
-      '<a class="acceso directo" href="directo.html"><span class="ico">'+icono("directo",22)+'</span><b>Directo</b><small>Abre una sala y juega en clase, con puntos y podio</small></a>' +
-      (EX ? '<button class="acceso examen" id="bAccExamen"><span class="ico">'+icono("examen",22)+'</span><b>Exámenes</b><small>Crea, asigna y publica notas</small></button>' : '') +
-      '<a class="acceso repaso" href="#tests-repaso" id="bAccRepaso"><span class="ico">'+icono("repaso",22)+'</span><b>Tests de repaso</b><small>Resultados, enlaces y prueba de cada test</small></a>' +
-    '</nav><h2 class="subtit" id="tests-repaso">Por grupo</h2>';
-  }
-  function pintarInicio() {
-    let h = '<div class="inicio-cab"><h1>Hola</h1><span class="espacio"></span>' + (EX ? '<button class="btn" id="bGestion">'+icono("ajustes")+' Gestionar exámenes</button>' : '') + '<button class="btn" id="bRecargar">'+icono("actualizar")+' Actualizar</button></div>';
-    h += resumenInicio() + accesosInicio();
-    h += grupos.map(g => {
-      const als = alumnos.filter(a => a.grupo === g.id && a.activo);
-      const ids = new Set(als.map(a => a.id));
-      const ts = testsDeGrupo(g.id);
-      return '<section class="grupo"><div class="grupo-cab"><h2>' + esc(g.nombre) + '</h2><span class="dato-p">' + als.length + ' alumnos</span></div>' +
-        (ts.length ? ts.map(id => {
-          const T = tests[id];
-          const ints = intentos.filter(i => i.test_id === id && ids.has(i.alumno));
-          const quien = new Set(ints.map(i => i.alumno));
-          const mejores = [...quien].map(a => Math.max(...ints.filter(i => i.alumno === a).map(i => Number(i.nota))));
-          const ultimo = ints.reduce((m, i) => (!m || new Date(i.terminado) > new Date(m)) ? i.terminado : m, null);
-          const pct = als.length ? quien.size / als.length * 100 : 0;
-          return '<div class="test-card">' +
-            '<div class="tc-tit"><b>' + esc(T ? T.titulo : id) + '</b><span class="dato-p">' + (T ? T.preguntas.length + ' preguntas · ' : '') + 'último intento: ' + haceCuanto(ultimo) + '</span></div>' +
-            '<div class="tc-datos">' +
-              '<div><span class="g">' + quien.size + '<small>/' + als.length + '</small></span><span class="dato-p">lo han hecho</span><div class="medidor"><i style="width:' + pct + '%"></i></div></div>' +
-              '<div><span class="g">' + (mejores.length ? fmtNotaTxt(media(mejores)) : '—') + '</span><span class="dato-p">nota media</span></div>' +
-              '<div><span class="g">' + ints.length + '</span><span class="dato-p">intentos</span></div>' +
-            '</div>' +
-            '<div class="tc-acc">' +
-              '<button class="btn pri" data-res="' + esc(g.id) + '|' + esc(id) + '">Ver resultados</button>' +
-              (T ? '<a class="btn" href="test.html?t=' + encodeURIComponent(id) + '&modo=profe" target="_blank" rel="noopener">'+icono("probar")+' Probar</a>' : '') +
-              '<button class="btn" data-copiar="' + esc(enlaceAlumno(id)) + '">'+icono("enlace")+' Enlace</button>' +
-            '</div></div>';
-        }).join('') : '<div class="vacio">Este grupo todavía no tiene tests.</div>') +
-        (EX ? EX.tarjetas(g.id) : '') + (DI ? DI.tarjetas(g.id) : '') +
-      '</section>';
-    }).join('');
-    app.innerHTML = h;
-    $('#bRecargar').onclick = arrancar;
-    if ($('#bAccExamen')) $('#bAccExamen').onclick = () => { f.vista = 'gestion'; pintar(); window.scrollTo({ top: 0 }); };
-    $('#bAccRepaso').onclick = e => { e.preventDefault(); $('#tests-repaso').scrollIntoView({ behavior: 'smooth' }); };
-    if (EX) EX.enlazarInicio();
-    if (DI) DI.enlazarInicio();
-    app.querySelectorAll('[data-res]').forEach(b => b.onclick = () => {
-      const [g, t] = b.dataset.res.split('|'); f.grupo = g; f.test = t; f.vista = 'alumnos'; pintar(); window.scrollTo({ top: 0 });
-    });
-    app.querySelectorAll('[data-copiar]').forEach(b => b.onclick = async () => {
-      try { await navigator.clipboard.writeText(b.dataset.copiar); b.textContent = '✓ Copiado'; }
-      catch (e) { prompt('Copia este enlace:', b.dataset.copiar); }
-      setTimeout(() => b.innerHTML = icono('enlace') + ' Enlace', 2000);
-    });
+    app.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { f.pestana = b.dataset.v; pintar(); });
+    if (f.pestana === 'preguntas') vistaPreguntas(pregs, T); else vistaAlumnos(fs);
   }
 
   /* ---------- vista: alumnos ---------- */
@@ -411,7 +450,7 @@ import { icono } from './nucleo/iconos.js';
     let h = '<div class="filtros"><div class="campo"><label for="sCuenta">CONTAR</label><select id="sCuenta">' +
       '<option value="todos"' + (f.soloPrimero ? '' : ' selected') + '>Todos los intentos</option>' +
       '<option value="primero"' + (f.soloPrimero ? ' selected' : '') + '>Solo el primer intento de cada alumno</option></select></div></div>';
-    if (!pregs.some(p => p.n)) h += '<div class="vacio">Todavía nadie de este grupo ha hecho este test.</div>';
+    if (!pregs.some(p => p.n)) h += '<div class="vacio">Todavía nadie de esta clase ha hecho este test.</div>';
     h += '<div class="preguntas">' + pregs.filter(s => s.n).map(s => {
       const p = s.p;
       const reparto = p ? p.ops.map((o, j) => ({ j, o, c: s.elegidas[j] || 0 })) : [];
@@ -437,7 +476,7 @@ import { icono } from './nucleo/iconos.js';
     $('#sCuenta').onchange = e => { f.soloPrimero = e.target.value === 'primero'; pintar(); };
   }
 
-  /* ---------- detalle de un alumno ---------- */
+  /* ---------- detalle de un alumno (tests de repaso) ---------- */
   const capa = $('#capaDetalle');
   $('#bCerrarDetalle').onclick = () => capa.classList.remove('on');
   capa.addEventListener('click', e => { if (e.target === capa) capa.classList.remove('on'); });
@@ -456,7 +495,7 @@ import { icono } from './nucleo/iconos.js';
         return '<div class="intento" data-int="' + i.id + '">' +
           '<div class="cab-i">' + fmtNota(Number(i.nota)) + '<span class="fecha">Intento ' + (x.n - k) + ' · ' + esc(fmtFecha(i.terminado)) + '</span>' +
             '<span class="dato-p">' + i.aciertos + '/' + i.total + ' bien · ' + fmtSeg(i.segundos) + '</span>' +
-            '<button class="btn peligro" data-borrar="' + i.id + '">Borrar intento</button></div>' +
+            '<button class="btn peligro" data-borrar="' + i.id + '">' + icono('papelera') + ' Borrar intento</button></div>' +
           '<div class="mapa">' + rs.map((r, j) => {
             const k2 = T ? T.preguntas.findIndex(p => p.id === r.id) : -1;
             return '<button class="' + (r.ok ? 'ok' : 'mal') + (med && r.ms > Math.max(2.5 * med, 20000) ? ' lento' : '') + '" data-q="' + esc(r.id) + '" data-j="' + j + '" title="' + esc(r.id) + '">' + (k2 >= 0 ? k2 + 1 : esc(r.id)) + '<small>' + fmtSeg((r.ms || 0) / 1000) + '</small></button>';
@@ -498,13 +537,29 @@ import { icono } from './nucleo/iconos.js';
     } catch (e) { if (String(e) !== 'Error: 401') alert('No se ha podido borrar.'); }
   }
 
-  /* ---------- nombres desde el CSV ---------- */
-  // La barra «Nombres cargados / Elegir archivo…»: la usan los resultados de un test y los de un examen (panel-examenes.js).
+  /* ---------- ALUMNOS de la clase y nombres desde el CSV ---------- */
+  function pintarAlumnos(g) {
+    const als = alumnosDe(g);
+    const conNombre = als.filter(a => nombres[a.id]).length;
+    let h = cabecera('Alumnos', 'Los números y los códigos se dan de alta y de baja desde Kronos. Aquí ves la clase y puedes cargar los nombres, que solo se guardan en este navegador.');
+    h += barraNombres(g);
+    h += '<p class="dato-p">' + als.length + ' alumnos · ' + conNombre + ' con nombre cargado en este navegador.</p>';
+    h += als.length ? '<div class="tabla-wrap"><table class="datos tabla-alumnos"><thead><tr><th>Nº</th><th>Nombre</th><th>Intentos de repaso</th><th>Última actividad</th></tr></thead><tbody>' +
+      als.map(a => {
+        const mios = intentos.filter(i => i.alumno === a.id);
+        const ult = mios.reduce((m, i) => (!m || new Date(i.terminado) > new Date(m)) ? i.terminado : m, null);
+        return '<tr data-alumno="' + esc(a.id) + '"><td class="num">' + esc(numDe(a.id)) + '</td><td>' + (esc(nombreDe(a.id)) || '<span class="dato-p">—</span>') + '</td><td>' + mios.length + '</td><td>' + esc(haceCuanto(ult)) + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<div class="vacio">Esta clase no tiene alumnos activos.</div>';
+    app.innerHTML = h;
+    conectarNombres();
+  }
+  // La barra «Nombres cargados / Elegir archivo…»: sale en Alumnos y en los resultados de un test o de un examen
   function barraNombres(grupo) {
     const hay = alumnos.some(a => a.grupo === grupo && a.activo && nombres[a.id]);
+    const carpeta = String(grupo).split('_')[0];
     return (hay
-      ? '<div class="nombres-ok">'+icono("persona")+' Nombres cargados desde tu archivo (solo en este navegador). <button class="enlace" id="bCambiarCSV">Cambiar archivo</button> · <button class="enlace" id="bOlvidar">Olvidar nombres</button></div>'
-      : '<div class="aviso-nombres">Ahora ves solo números. Para ver los nombres, elige el archivo de alumnos de esta clase (carpeta Kiron_privado, dentro de la de tu clase → alumnos). No se sube a ningún sitio. <button class="btn" id="bCSV">Elegir archivo…</button></div>') +
+      ? '<div class="nombres-ok">' + icono('persona') + ' Nombres cargados desde tu archivo (solo en este navegador). <button class="enlace" id="bCambiarCSV">Cambiar archivo</button> · <button class="enlace" id="bOlvidar">Olvidar nombres</button></div>'
+      : '<div class="aviso-nombres">Ahora ves solo números. Para ver los nombres, elige el archivo de alumnos de esta clase (Kiron_privado → ' + esc(carpeta) + ' → alumnos). No se sube a ningún sitio. <button class="btn" id="bCSV">Elegir archivo…</button></div>') +
       '<input type="file" id="iCSV" accept=".csv,text/csv" hidden>';
   }
   function conectarNombres() {
@@ -548,12 +603,12 @@ import { icono } from './nucleo/iconos.js';
     setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   }
 
-  /* ---------- lo que comparte con el módulo de exámenes (js/panel-examenes.js) ---------- */
+  /* ---------- lo que comparte con los módulos de exámenes y directo ---------- */
   function abrirModal(titulo, html) { $('#tituloDetalle').textContent = titulo; $('#cuerpoDetalle').innerHTML = html; capa.classList.add('on'); return $('#cuerpoDetalle'); }
   const P = {
-    app, esc, api, confirmar, abrirModal, cerrarModal: () => capa.classList.remove('on'), f, guarda,
-    pintar: () => pintar(), recargar: () => arrancar(),
-    grupos: () => grupos, alumnos: () => alumnos, tests: () => tests,
+    app, esc, api, confirmar, abrirModal, cerrarModal: () => capa.classList.remove('on'), f, guarda, icono, copiar,
+    pintar: () => pintar(), recargar: () => arrancar(), irA, cabecera, volver, enlazarVolver,
+    grupos: () => grupos, grupoActual, alumnos: () => alumnos, alumnosDe, tests: () => tests,
     nombreDe, numDe, barraNombres, conectarNombres, fmtNota, fmtNotaTxt, fmtSeg, fmtFecha, media, haceCuanto, chipTipo
   };
 

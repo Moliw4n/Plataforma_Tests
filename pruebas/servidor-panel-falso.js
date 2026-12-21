@@ -88,6 +88,19 @@ async function crearServidorPanel(datos = {}) {
         if (previo) Object.assign(previo, nuevo); else S.juegos.push(nuevo);
         return { status: 200, body: { ok: true, juego: j.id, reglas } };
       }
+      case 'profe_borrar_juego': {          // 11_borrar_examen.sql: solo si nadie lo ha empezado; se lleva sus asignaciones
+        if (S.sinBorrarJuego) return error(404, 'Could not find the function public.profe_borrar_juego(p_id) in the schema cache', { code: 'PGRST202' });   // aún no se ejecutó el 11
+        const asigs = S.asignaciones.filter(a => a.juego === args.p_id);
+        if (S.partidas.some(pa => asigs.some(a => a.id === pa.asignacion))) return error(400, 'juego_en_uso');
+        for (const a of asigs) S.asignaciones.splice(S.asignaciones.indexOf(a), 1);
+        const i = S.juegos.findIndex(j => j.id === args.p_id); if (i >= 0) S.juegos.splice(i, 1);
+        return { status: 200, body: { ok: i >= 0, asignaciones: asigs.length } };
+      }
+      case 'profe_borrar_asignacion': {     // 06_contenido.sql: quitar un examen de un grupo, solo sin intentos
+        if (S.partidas.some(pa => pa.asignacion === args.p_id)) return error(400, 'asignacion_con_partidas');
+        const i = S.asignaciones.findIndex(a => a.id === args.p_id); if (i >= 0) S.asignaciones.splice(i, 1);
+        return { status: 200, body: { ok: i >= 0 } };
+      }
       case 'profe_asignar': {
         if (!S.juegos.some(j => j.id === args.p_juego)) return error(400, 'asignacion_no_valida: el juego no existe');
         if (!S.grupos.some(g => g.id === args.p_grupo)) return error(400, 'asignacion_no_valida: el grupo no existe');

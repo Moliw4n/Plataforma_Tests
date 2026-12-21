@@ -5,8 +5,9 @@ const { crearServidorPanel, intentosDePrueba, EMAIL, CLAVE } = require('./servid
 
 const sinDesborde = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 const visible = (page, sel) => page.locator(sel + ':visible').first();
-// El bloque de un grupo por el TÍTULO EXACTO («TDA I» no es «TDA II»)
-const grupo = (page, nombre) => page.locator('.grupo', { has: page.locator('h2', { hasText: new RegExp('^' + nombre + '$') }) });
+const resumen = page => page.locator('.inicio-cab .tit-sec');
+const aClase = (page, id) => page.click('.clase-pill[data-clase="' + id + '"]');
+const aSeccion = (page, sec) => page.click('.lateral [data-sec="' + sec + '"]');
 
 async function abrir(page, servidor, datos = {}, { entrar = true } = {}) {
   servidor.panel = await crearServidorPanel({ intentos: intentosDePrueba(), ...datos });
@@ -27,7 +28,7 @@ test.describe('entrar y salir', () => {
     await expect(page.locator('#msgLogin')).toContainText('Correo o contraseña incorrectos');
     await expect(page.locator('#bLogin')).toBeEnabled();
     await page.fill('#iPass', CLAVE); await page.click('#bLogin');
-    await expect(page.locator('.inicio-cab h1')).toContainText('Hola');
+    await expect(resumen(page)).toHaveText('TDA II');
     await expect(page.locator('#usuario')).toContainText(EMAIL);
   });
   test('sin conexión al entrar: lo dice', async ({ page, servidor }) => {
@@ -37,7 +38,7 @@ test.describe('entrar y salir', () => {
   });
   test('«Salir» vuelve al acceso y olvida la sesión; recargar la página no entra solo', async ({ page, servidor }) => {
     await abrir(page, servidor);
-    await expect(page.locator('.inicio-cab h1')).toBeVisible();
+    await expect(resumen(page)).toBeVisible();
     await page.click('#bSalir');
     await expect(page.locator('#msgLogin')).toContainText('Has salido');
     await page.reload();
@@ -53,13 +54,14 @@ test.describe('entrar y salir', () => {
     await page.waitForTimeout(2500);                     // …y se espera a que terminen las peticiones que estaban en marcha
     await expect(page.locator('#fLogin')).toBeVisible();
     await expect(page.locator('.inicio-cab')).toHaveCount(0);
+    await expect(page.locator('#barraClase')).toBeHidden();
     expect(errores).toEqual([]);
   });
   test('la sesión se recuerda al recargar (hasta pulsar «Salir»)', async ({ page, servidor }) => {
     await abrir(page, servidor);
-    await expect(page.locator('.inicio-cab h1')).toBeVisible();
+    await expect(resumen(page)).toBeVisible();
     await page.reload();
-    await expect(page.locator('.inicio-cab h1')).toBeVisible();
+    await expect(resumen(page)).toBeVisible();
     await expect(page.locator('#fLogin')).toHaveCount(0);
   });
   test('un correo que no es de profesor: explica cómo darlo de alta', async ({ page, servidor }) => {
@@ -70,69 +72,95 @@ test.describe('entrar y salir', () => {
   });
   test('sesión caducada: se renueva sola sin molestar', async ({ page, servidor }) => {
     const S = await abrir(page, servidor);
-    await expect(page.locator('.inicio-cab h1')).toBeVisible();
+    await expect(resumen(page)).toBeVisible();
     S.sesionCaducada();
     await page.click('#bRecargar');
-    await expect(page.locator('.inicio-cab h1')).toBeVisible();
+    await expect(resumen(page)).toBeVisible();
     expect(S.peticiones.some(p => p.ruta.includes('grant_type=refresh_token'))).toBe(true);
   });
   test('sesión caducada y no se puede renovar: pide entrar otra vez', async ({ page, servidor }) => {
     const S = await abrir(page, servidor);
-    await expect(page.locator('.inicio-cab h1')).toBeVisible();
+    await expect(resumen(page)).toBeVisible();
     S.sesionCaducada(); S.refrescoFalla = true;
     await page.click('#bRecargar');
     await expect(page.locator('#msgLogin')).toContainText('Tu sesión ha caducado');
   });
 });
 
-test.describe('inicio: grupos y tests', () => {
-  test('cada grupo con sus tests, cuántos lo han hecho, la nota media y los intentos', async ({ page, servidor }) => {
+test.describe('clases arriba, secciones al lado', () => {
+  test('una pastilla por clase; la elegida manda en todo, cambia el color y se recuerda al recargar', async ({ page, servidor }) => {
     await abrir(page, servidor);
-    await expect(page.locator('.grupo')).toHaveCount(2);
-    const tda2 = grupo(page, 'TDA II');
-    await expect(tda2.locator('.test-card')).toHaveCount(1);
-    await expect(tda2.locator('.tc-tit')).toContainText('Práctica U1');
-    await expect(tda2.locator('.tc-datos')).toContainText('2/3');          // lo han hecho 2 de 3 alumnos
-    await expect(tda2.locator('.tc-datos')).toContainText('8,8');          // media de los mejores: (7,5 + 10) / 2
-    await expect(tda2.locator('.tc-datos')).toContainText('3');            // intentos
-    await expect(grupo(page, 'TDA I').locator('.tc-tit')).toContainText('Repaso U1 y U2');
+    await expect(page.locator('.clase-pill')).toHaveCount(2);
+    await expect(page.locator('.clase-pill.on')).toHaveText('TDA II');
+    await expect(resumen(page)).toHaveText('TDA II');
+    await aClase(page, 'TDA1');
+    await expect(page.locator('.clase-pill.on')).toHaveText('TDA I');
+    await expect(resumen(page)).toHaveText('TDA I');
+    await expect(page.locator('#bDirecto')).toHaveAttribute('href', 'directo.html?g=TDA1');
+    await aSeccion(page, 'repaso');
+    await page.reload();
+    await expect(page.locator('.clase-pill.on')).toHaveText('TDA I');
+    await expect(page.locator('.lateral [data-sec="repaso"]')).toHaveClass(/on/);
+    await expect(page.locator('.test-card .tc-tit')).toContainText('Repaso U1 y U2');
     await sinDesborde(page);
   });
-  test('un grupo con todos sus alumnos de baja (clase desvinculada de Kronos) no se enseña; si no hay otro, se enseñan todos', async ({ page, servidor }) => {
+  test('panel.html#examenes abre directamente esa sección', async ({ page, servidor }) => {
+    servidor.panel = await crearServidorPanel({ intentos: intentosDePrueba() });
+    await page.goto('panel.html#repaso'); await iniciarSesion(page);
+    await expect(page.locator('.lateral [data-sec="repaso"]')).toHaveClass(/on/);
+    await expect(page.locator('.test-card')).toHaveCount(1);
+  });
+  test('una clase con todos sus alumnos de baja (desvinculada de Kronos) no sale; si no hay otra, salen todas', async ({ page, servidor }) => {
     const alumnos = [{ id: 'TDA2-01', grupo: 'TDA2', activo: true }, { id: 'TDA1-01', grupo: 'TDA1', activo: false }, { id: 'TDA1-02', grupo: 'TDA1', activo: false }];
     await abrir(page, servidor, { alumnos });
-    await expect(page.locator('.grupo')).toHaveCount(1);
-    await expect(grupo(page, 'TDA II')).toHaveCount(1);
-    await expect(grupo(page, 'TDA I')).toHaveCount(0);
+    await expect(page.locator('.clase-pill')).toHaveCount(1);
+    await expect(page.locator('.clase-pill')).toHaveText('TDA II');
   });
-  test('si NINGÚN grupo tiene alumnos activos, el panel sigue enseñándolos todos', async ({ page, servidor }) => {
+  test('si NINGUNA clase tiene alumnos activos, el panel sigue enseñándolas todas', async ({ page, servidor }) => {
     const alumnos = [{ id: 'TDA2-01', grupo: 'TDA2', activo: false }, { id: 'TDA1-01', grupo: 'TDA1', activo: false }];
     await abrir(page, servidor, { alumnos });
-    await expect(page.locator('.grupo')).toHaveCount(2);
+    await expect(page.locator('.clase-pill')).toHaveCount(2);
   });
-  test('arriba: resumen de la semana y tres accesos (Directo, Exámenes, Tests de repaso)', async ({ page, servidor }) => {
+  test('Resumen: lo pendiente y unas cifras que llevan a su sección', async ({ page, servidor }) => {
     await abrir(page, servidor);
-    await expect(page.locator('.resumen-inicio .regla')).toHaveCount(3);
-    await expect(page.locator('.resumen-inicio')).toContainText('alumnos activos esta semana');
-    await expect(page.locator('.accesos .acceso.directo')).toHaveAttribute('href', 'directo.html');
-    await expect(page.locator('#bAccRepaso')).toBeVisible();
+    await expect(page.locator('.pendientes')).toContainText('Nada pendiente');            // sin exámenes ni directos en estos datos
+    await expect(page.locator('.resumen-inicio')).toContainText('alumnos');
+    await expect(page.locator('.resumen-inicio')).toContainText('tests de repaso');
     await sinDesborde(page);
-    await page.click('#bAccRepaso');
-    await expect(page.locator('.grupo').first()).toBeVisible();
+    await page.locator('.cifra[data-ir="repaso"]').first().click();
+    await expect(page.locator('.lateral [data-sec="repaso"]')).toHaveClass(/on/);
+    await expect(page.locator('.test-card')).toHaveCount(1);
   });
-  test('«▶ Probar» abre el modo profe por el enlace antiguo test.html; «🔗 Enlace» es el de los alumnos', async ({ page, servidor }) => {
-    await abrir(page, servidor);
-    const probar = grupo(page, 'TDA II').locator('a.btn', { hasText: 'Probar' });
+  test('Repaso: los tests de la clase, cuántos lo han hecho, la nota media y los intentos', async ({ page, servidor }) => {
+    await abrir(page, servidor); await aSeccion(page, 'repaso');
+    await expect(page.locator('.test-card')).toHaveCount(1);
+    await expect(page.locator('.tc-tit')).toContainText('Práctica U1');
+    await expect(page.locator('.tc-datos')).toContainText('2/3');          // lo han hecho 2 de 3 alumnos
+    await expect(page.locator('.tc-datos')).toContainText('8,8');          // media de los mejores: (7,5 + 10) / 2
+    await expect(page.locator('.ayuda-sec')).toContainText('se añaden y se quitan desde allí');
+    await aClase(page, 'TDA1');
+    await expect(page.locator('.tc-tit')).toContainText('Repaso U1 y U2');
+    await sinDesborde(page);
+  });
+  test('«Probar» abre el modo profe por el enlace antiguo test.html; «Enlace» es el de los alumnos', async ({ page, servidor }) => {
+    await abrir(page, servidor); await aSeccion(page, 'repaso');
+    const probar = page.locator('.test-card a.btn', { hasText: 'Probar' });
     expect(await probar.getAttribute('href')).toBe('test.html?t=tda2-u1-python-practica&modo=profe');
     expect(await probar.getAttribute('target')).toBe('_blank');
-    const enlace = await grupo(page, 'TDA II').locator('[data-copiar]').getAttribute('data-copiar');
-    expect(enlace).toMatch(/\/test\.html$/);                                // el test por defecto: sin ?t
-    const enlace1 = await grupo(page, 'TDA I').locator('[data-copiar]').getAttribute('data-copiar');
-    expect(enlace1).toMatch(/\/test\.html\?t=tda1-u1u2-repaso$/);
+    expect(await page.locator('[data-copiar]').getAttribute('data-copiar')).toMatch(/\/test\.html$/);          // el test por defecto: sin ?t
+    await aClase(page, 'TDA1');
+    expect(await page.locator('[data-copiar]').getAttribute('data-copiar')).toMatch(/\/test\.html\?t=tda1-u1u2-repaso$/);
+  });
+  test('Alumnos: la lista de la clase con sus intentos de repaso', async ({ page, servidor }) => {
+    await abrir(page, servidor); await aSeccion(page, 'alumnos');
+    await expect(page.locator('tr[data-alumno]')).toHaveCount(3);
+    await expect(page.locator('tr[data-alumno="TDA2-01"]')).toContainText('2');
+    await expect(page.locator('.aviso-nombres')).toContainText('Kiron_privado → TDA2 → alumnos');
+    await sinDesborde(page);
   });
   test('nunca pide los códigos de los alumnos (ni select=*)', async ({ page, servidor }) => {
     const S = await abrir(page, servidor);
-    await expect(page.locator('.inicio-cab h1')).toBeVisible();
+    await expect(resumen(page)).toBeVisible();
     expect(S.peticiones.filter(p => /select=\*|codigo_hash/.test(p.ruta))).toEqual([]);
     expect(S.peticiones.some(p => p.ruta.includes('/rest/v1/alumnos?select=id,grupo,activo'))).toBe(true);
   });
@@ -141,7 +169,7 @@ test.describe('inicio: grupos y tests', () => {
 test.describe('resultados de un test', () => {
   async function aResultados(page, servidor, datos) {
     const S = await abrir(page, servidor, datos);
-    await grupo(page, 'TDA II').locator('[data-res]').click();
+    await aSeccion(page, 'repaso'); await page.click('[data-res]');
     await expect(page.locator('.resumen')).toBeVisible();
     return S;
   }
@@ -156,13 +184,16 @@ test.describe('resultados de un test', () => {
     await expect(visible(page, '[data-id="TDA2-03"]')).toContainText('sin hacer');
     await sinDesborde(page);
   });
-  test('cambiar de grupo cambia de test; «← Inicio» vuelve', async ({ page, servidor }) => {
+  test('solo se eligen tests de la clase; «← Tests de repaso» vuelve; cambiar de clase arriba vuelve a su lista', async ({ page, servidor }) => {
     await aResultados(page, servidor);
-    await page.selectOption('#sGrupo', 'TDA1');
-    await expect(page.locator('#sTest')).toHaveValue('tda1-u1u2-repaso');
+    await expect(page.locator('#sTest option')).toHaveCount(1);
+    await page.click('#bVolver');
+    await expect(page.locator('.test-card')).toHaveCount(1);
+    await page.click('[data-res]');
+    await aClase(page, 'TDA1');
+    await expect(page.locator('.test-card .tc-tit')).toContainText('Repaso U1 y U2');
+    await page.click('[data-res]');
     await expect(visible(page, '[data-id="TDA1-01"]')).toContainText('2,5');
-    await page.click('#bInicio');
-    await expect(page.locator('.inicio-cab h1')).toBeVisible();
   });
   test('ordenar por una columna (escritorio)', async ({ page, servidor }) => {
     test.skip(test.info().project.name === 'movil', 'en móvil se ve una lista, no la tabla');
@@ -199,7 +230,7 @@ test.describe('resultados de un test', () => {
 test.describe('detalle de un alumno', () => {
   async function aDetalle(page, servidor) {
     const S = await abrir(page, servidor);
-    await grupo(page, 'TDA II').locator('[data-res]').click();
+    await aSeccion(page, 'repaso'); await page.click('[data-res]');
     await visible(page, '[data-id="TDA2-01"]').click();
     await expect(page.locator('#capaDetalle')).toHaveClass(/on/);
     return S;
@@ -235,7 +266,7 @@ test.describe('detalle de un alumno', () => {
   });
   test('un alumno que no ha hecho el test: lo dice', async ({ page, servidor }) => {
     await abrir(page, servidor);
-    await grupo(page, 'TDA II').locator('[data-res]').click();
+    await aSeccion(page, 'repaso'); await page.click('[data-res]');
     await visible(page, '[data-id="TDA2-03"]').click();
     await expect(page.locator('#cuerpoDetalle')).toContainText('Todavía no ha hecho este test');
     await page.keyboard.press('Escape');
@@ -247,7 +278,7 @@ test.describe('nombres desde tu archivo (solo en este navegador)', () => {
   const CSV = '﻿numero;nombre;codigo\r\nTDA2-01;Alumno Inventado Uno;AAA222\r\nTDA2-02;Alumna Inventada Dos;BBB333\r\n';
   async function aResultados(page, servidor) {
     const S = await abrir(page, servidor);
-    await grupo(page, 'TDA II').locator('[data-res]').click();
+    await aSeccion(page, 'repaso'); await page.click('[data-res]');
     return S;
   }
   test('carga los nombres, los enseña y se pueden olvidar; nada de eso viaja a ningún servidor', async ({ page, servidor }) => {
@@ -264,11 +295,17 @@ test.describe('nombres desde tu archivo (solo en este navegador)', () => {
     await expect(page.locator('.aviso-nombres')).toBeVisible();
     await expect(visible(page, '[data-id="TDA2-01"]')).not.toContainText('Alumno Inventado');
   });
+  test('también se cargan desde la sección Alumnos, y allí se ve cuántos tienen nombre', async ({ page, servidor }) => {
+    await abrir(page, servidor); await aSeccion(page, 'alumnos');
+    await page.setInputFiles('#iCSV', { name: 'x.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV, 'utf8') });
+    await expect(page.locator('tr[data-alumno="TDA2-02"]')).toContainText('Alumna Inventada Dos');
+    await expect(page.locator('#app')).toContainText('2 con nombre cargado');
+  });
   test('los nombres sobreviven a una recarga (viven en este navegador)', async ({ page, servidor }) => {
     await aResultados(page, servidor);
     await page.setInputFiles('#iCSV', { name: 'x.csv', mimeType: 'text/csv', buffer: Buffer.from(CSV, 'utf8') });
     await page.reload();
-    await grupo(page, 'TDA II').locator('[data-res]').click();
+    await page.click('[data-res]');                                       // al recargar sigue en Repaso
     await expect(visible(page, '[data-id="TDA2-01"]')).toContainText('Alumno Inventado Uno');
   });
 });

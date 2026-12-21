@@ -101,13 +101,16 @@ import { crearSesionProfe } from './nucleo/sesion-profe.js';
         '<label class="check"><input type="checkbox" id="sLectura" checked> <span>Pausa de 3 s para leer la pregunta antes de que salgan las opciones</span></label>' +
         '<label class="check"><input type="checkbox" id="sApodo"> <span>Que cada alumno pueda elegir su apodo (tú puedes sacar de la sala a quien ponga uno que no toca)</span></label>' +
         '<button class="btn pri" id="bAbrirSala" style="justify-content:center;padding:14px">Abrir sala →</button><p class="msg-error" id="msgSala" role="status"></p></form>'
-        : '<p class="dato-p">Aún no hay bancos con preguntas de opción múltiple o verdadero/falso. Súbelos desde el panel (Exámenes → Bancos).</p>') +
+        : '<p class="dato-p">Aún no hay bancos con preguntas de opción múltiple o verdadero/falso. Súbelos desde el panel (sección Bancos).</p>') +
       '</section>';
     app.querySelectorAll('[data-abrir]').forEach(b => b.onclick = () => abrirSala(b.dataset.abrir));
     app.querySelectorAll('[data-cerrar]').forEach(b => b.onclick = async () => {
       if (!await confirmar('¿Cerrar esta sala? Los alumnos que estén dentro verán el final.', 'Cerrar la sala')) return;
       try { await S.rpc('profe_directo_terminar', { p_sesion: b.dataset.cerrar }); inicio(); } catch (e) { alert(errorLegible(e)); }
     });
+    // Desde el panel se llega con la clase elegida: directo.html?g=TDA2 (si no, la última que se usó en el panel)
+    const gPedido = new URLSearchParams(location.search).get('g') || ((() => { try { return JSON.parse(localStorage.getItem('pt_filtros') || '{}').grupo; } catch (e) { return ''; } })());
+    if ($('#sGrupo') && grupos.some(g => g.id === gPedido)) $('#sGrupo').value = gPedido;
     const f = $('#fSala');
     if (f) f.onsubmit = async e => {
       e.preventDefault();

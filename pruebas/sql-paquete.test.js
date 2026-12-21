@@ -34,7 +34,7 @@ test.describe('en un proyecto nuevo (vacío)', () => {
   test('se instala de una vez y la fila de comprobación sale como dice el archivo', async () => {
     const r = await c.query(fs.readFileSync(P.DESTINO, 'utf8'));
     const ultima = Array.isArray(r) ? r[r.length - 1] : r;
-    assert.deepEqual(ultima.rows[0], { tablas: '16', tablas_sin_rls: '0', alumnos_de_prueba: '5', funciones_alumno: '12', funciones_profe: '18' });
+    assert.deepEqual(ultima.rows[0], { tablas: '16', tablas_sin_rls: '0', alumnos_de_prueba: '5', funciones_alumno: '12', funciones_profe: '19' });
   });
   test('se puede ejecutar otra vez sin romper nada', async () => {
     const r = await c.query(fs.readFileSync(P.DESTINO, 'utf8'));

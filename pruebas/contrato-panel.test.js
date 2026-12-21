@@ -35,7 +35,7 @@ const mismaForma = (nombre, r, f) => { const d = compatibles(f, r, nombre); asse
 
 test.before(async () => {
   await iniciar();
-  c = await baseNueva('contrato_panel', ['01_esquema.sql', '03_profesor_alumnos.sql', '04_latido.sql', '06_contenido.sql', '07_examen.sql', '08_panel_examen.sql']);
+  c = await baseNueva('contrato_panel', ['01_esquema.sql', '03_profesor_alumnos.sql', '04_latido.sql', '06_contenido.sql', '07_examen.sql', '08_panel_examen.sql', '11_borrar_examen.sql']);
   await c.query('insert into profesores(email) values ($1)', [PROFE]);
   await c.query("insert into grupos(id, nombre) values ('TDA2', 'TDA II')");
   await c.query("insert into alumnos(id, grupo, codigo_hash) values ('TDA2-01', 'TDA2', public._hash_codigo('AAA222')), ('TDA2-02', 'TDA2', public._hash_codigo('BBB333'))");
@@ -91,4 +91,12 @@ test('las funciones profe_* del panel: el falso y el SQL real responden con la m
   const solo = { ...bancoDePrueba(), id: 'suelto', titulo: 'Suelto' };
   await real('profe_subir_banco', { p_banco: solo }); falsa('profe_subir_banco', { p_banco: solo });
   mismaForma('profe_borrar_banco', await real('profe_borrar_banco', { p_id: 'suelto' }), falsa('profe_borrar_banco', { p_id: 'suelto' }));
+  // un examen sin usar: quitarlo de un grupo y borrarlo (11_borrar_examen.sql)
+  const sinUsar = { id: 'sin-usar', modo: 'examen', titulo: 'Sin usar', bancos: [bancoDePrueba().id], reglas: { preguntas: 4, tiempo_min: 10 } };
+  await real('profe_crear_juego', { p_juego: sinUsar }); falsa('profe_crear_juego', { p_juego: { ...sinUsar, bancos: [falso.bancos[0].id] } });
+  const asigR = (await profe("select public.profe_asignar('sin-usar', 'TDA2', null, null, 1, false) as r")).rows[0].r.asignacion;
+  const asigF = falsa('profe_asignar', { p_juego: 'sin-usar', p_grupo: 'TDA2', p_intentos: 1 }).asignacion;
+  mismaForma('profe_borrar_asignacion', await real('profe_borrar_asignacion', { p_id: asigR }), falsa('profe_borrar_asignacion', { p_id: asigF }));
+  await profe("select public.profe_asignar('sin-usar', 'TDA2', null, null, 1, false)"); falsa('profe_asignar', { p_juego: 'sin-usar', p_grupo: 'TDA2', p_intentos: 1 });
+  mismaForma('profe_borrar_juego', await real('profe_borrar_juego', { p_id: 'sin-usar' }), falsa('profe_borrar_juego', { p_id: 'sin-usar' }));
 });

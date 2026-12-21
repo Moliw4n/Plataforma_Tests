@@ -27,24 +27,40 @@ export function crearDirectos(P) {
     }
   }
 
-  /* ---------- inicio: tarjetas de las salas de un grupo ---------- */
-  function tarjetas(grupoId) {
-    const mias = salas.filter(s => s.grupo === grupoId && s.actual >= 0);   // las salas que no llegaron a empezar no cuentan
-    if (!mias.length) return '';
-    return '<div class="examenes-grupo directos-grupo"><h3>Directos</h3>' + mias.slice(0, 5).map(s =>
-      '<div class="test-card examen-card"><div class="tc-tit"><b>' + esc(s.titulo) + '</b><span class="dato-p">' + esc(ESTADO[s.estado]) + ' · ' + esc(P.fmtFecha(s.creada)) +
-        ' · sala ' + esc(s.sala) + '</span></div>' +
-        '<div class="tc-acc"><button class="btn pri" data-di-res="' + esc(s.id) + '">Ver resultados</button></div></div>').join('') +
-      (mias.length > 5 ? '<p class="dato-p">Y ' + (mias.length - 5) + ' más antiguos.</p>' : '') + '</div>';
+  /* ---------- DIRECTOS de la clase: las salas jugadas ---------- */
+  const deClase = g => salas.filter(s => s.grupo === g && s.actual >= 0);      // las salas que no llegaron a empezar no cuentan
+  const enCurso = s => s.estado === 'pregunta' || s.estado === 'resultado';
+  const cuantos = g => deClase(g).length;
+  function pendientes(g) {
+    return salas.filter(s => s.grupo === g && enCurso(s)).map(s => ({ texto: 'La sala «' + s.titulo + '» (' + s.sala + ') sigue en marcha.', boton: 'Volver a la sala', accion: () => { location.href = 'directo.html'; } }));
   }
-  function enlazarInicio() {
+  function pintarSeccion(g) {
+    const mias = deClase(g);
+    let h = P.cabecera('Directos', 'Las salas que has jugado con esta clase: clasificación, preguntas más falladas y criterios. Borrar una sala quita también sus puntos y respuestas.',
+      '<a class="btn pri" id="bAbrirSala" href="directo.html?g=' + encodeURIComponent(g) + '">' + icono('directo') + ' Abrir sala nueva</a>');
+    h += '<section class="lista-filas" id="secDirectos">' + (mias.length ? mias.map(s =>
+      '<div class="fila-item fila-sala" data-sala="' + esc(s.id) + '"><div class="fi-txt"><b>' + esc(s.titulo) + '</b>' + (enCurso(s) ? ' <span class="chip-estado verde">En marcha</span>' : '') +
+        '<div class="dato-p">' + esc(P.fmtFecha(s.creada)) + ' · sala ' + esc(s.sala) + ' · ' + esc(ESTADO[s.estado]) + '</div></div>' +
+        '<div class="fi-acc"><button class="btn pri" data-di-res="' + esc(s.id) + '">Ver resultados</button>' +
+        '<button class="btn peligro" data-di-borrar="' + esc(s.id) + '">' + icono('papelera') + ' Borrar</button></div></div>').join('')
+      : '<div class="vacio">Todavía no has jugado ningún directo con esta clase.</div>') + '</section>';
+    P.app.innerHTML = h;
     P.app.querySelectorAll('[data-di-res]').forEach(b => b.onclick = () => { P.f.sesion = b.dataset.diRes; P.f.vista = 'directo'; tab = 'alumnos'; P.pintar(); window.scrollTo({ top: 0 }); });
+    P.app.querySelectorAll('[data-di-borrar]').forEach(b => b.onclick = () => borrarSala(salas.find(x => x.id === b.dataset.diBorrar), null));
+  }
+  async function borrarSala(s, jugadores) {
+    if (!await P.confirmar('¿Borrar la sala «' + s.titulo + '»' + (jugadores == null ? '' : ' con sus ' + jugadores + ' jugadores') + ' y todas sus respuestas? No se puede deshacer.', 'Borrar')) return;
+    try {
+      await rpc('profe_directo_borrar', { p_sesion: s.id });
+      salas = salas.filter(x => x.id !== s.id);
+      P.f.vista = null; P.pintar();
+    } catch (e) { if (String(e) !== 'Error: 401') alert('No se ha podido borrar la sala: ' + (e && e.detalle ? e.detalle : e.message)); }
   }
 
   /* ---------- resultados de una sala ---------- */
   async function pintarResultados() {
     const s = salas.find(x => x.id === P.f.sesion);
-    if (!s) { P.f.vista = 'inicio'; return P.pintar(); }
+    if (!s) { P.f.vista = null; return P.pintar(); }
     P.app.innerHTML = '<div class="cargando">Cargando los resultados del directo…</div>';
     try {
       const [[full], parts, resp] = await Promise.all([
@@ -93,11 +109,11 @@ export function crearDirectos(P) {
   function dibujar() {
     const { s, jug, faltan, jugadas, total, preguntas } = det;
     const aciertoMedio = jug.length && jugadas ? pct(jug.reduce((t, j) => t + j.aciertos, 0), jug.length * jugadas) : null;
-    let h = '<div class="migas"><button class="btn" id="bInicio">' + icono('volver') + ' Inicio</button></div>' +
+    let h = P.volver('directos') +
       '<div class="filtros"><div class="campo"><label>DIRECTO</label><div class="valor-ex"><b>' + esc(s.titulo) + '</b> · ' + esc(s.grupo) + ' · ' + esc(P.fmtFecha(s.creada)) + ' · sala ' + esc(s.sala) + ' · ' + esc(ESTADO[s.estado]) + '</div></div>' +
       '<span class="espacio"></span><button class="btn" id="bRecargarDi">' + icono('actualizar') + ' Actualizar</button>' +
       '<button class="btn pri" id="bExcelDi">' + icono('bajar') + ' Descargar para Excel</button>' +
-      '<button class="btn peligro" id="bBorrarDi">Borrar sala</button></div>';
+      '<button class="btn peligro" id="bBorrarDi">' + icono('papelera') + ' Borrar sala</button></div>';
     h += '<div class="resumen">' +
       '<div class="regla"><span class="g">' + jug.length + '</span><p>jugaron</p></div>' +
       '<div class="regla"><span class="g" style="color:' + (faltan.length ? 'var(--ambar)' : 'inherit') + '">' + faltan.length + '</span><p>no entraron</p></div>' +
@@ -105,7 +121,7 @@ export function crearDirectos(P) {
       '<div class="regla"><span class="g">' + (aciertoMedio == null ? '—' : aciertoMedio + '<small style="font-size:16px;color:var(--mut)"> %</small>') + '</span><p>de acierto medio</p></div></div>';
     h += '<div class="tabs">' + [['alumnos', 'CLASIFICACIÓN'], ['preguntas', 'PREGUNTAS'], ['criterios', 'CRITERIOS']].map(([k, t]) => '<button data-t="' + k + '" class="' + (tab === k ? 'on' : '') + '">' + t + '</button>').join('') + '</div><div id="vistaDi"></div>';
     P.app.innerHTML = h;
-    $('#bInicio').onclick = () => { P.f.vista = 'inicio'; P.pintar(); };
+    P.enlazarVolver();
     $('#bRecargarDi').onclick = () => pintarResultados();
     $('#bExcelDi').onclick = exportar;
     $('#bBorrarDi').onclick = borrar;
@@ -183,15 +199,7 @@ export function crearDirectos(P) {
   }
 
   /* ---------- acciones ---------- */
-  async function borrar() {
-    const { s, jug } = det;
-    if (!await P.confirmar('¿Borrar la sala «' + s.titulo + '» con sus ' + jug.length + ' jugadores y todas sus respuestas? No se puede deshacer.', 'Borrar')) return;
-    try {
-      await rpc('profe_directo_borrar', { p_sesion: s.id });
-      salas = salas.filter(x => x.id !== s.id);
-      P.f.vista = 'inicio'; P.pintar();
-    } catch (e) { if (String(e) !== 'Error: 401') alert('No se ha podido borrar la sala: ' + (e && e.detalle ? e.detalle : e.message)); }
-  }
+  const borrar = () => borrarSala(det.s, det.jug.length);
   function exportar() {
     const { s, jug, preguntas, jugadas } = det;
     const cab = ['Pos.', 'Apodo', 'Nº', 'Nombre', 'Puntos', 'Aciertos', 'Total', 'Tiempo medio (s)', 'Sin contestar', ...preguntas.map(q => 'P' + (q.n + 1) + (q.criterio ? ' (' + q.criterio + ')' : ''))];
@@ -205,5 +213,5 @@ export function crearDirectos(P) {
     setTimeout(() => URL.revokeObjectURL(el.href), 2000);
   }
 
-  return { cargar, tarjetas, enlazarInicio, pintarResultados };
+  return { cargar, cuantos, pendientes, pintarSeccion, pintarResultados };
 }
